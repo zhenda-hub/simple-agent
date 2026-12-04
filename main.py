@@ -12,28 +12,42 @@ from agent import Agent
 
 
 def select_model() -> str:
-    """Fetch free models and let the user pick one."""
+    """Fetch free models and let the user pick one. Falls back to manual input."""
     provider, base_url, api_key = _detect_provider()
 
-    with console.status(f"Fetching available models from {provider}..."):
-        models = fetch_free_models(provider, base_url, api_key)
+    models: list[str] = []
+    try:
+        with console.status(f"Fetching available models from {provider}..."):
+            models = fetch_free_models(provider, base_url, api_key)
+    except Exception as e:
+        # 403 / 网络 / key 失效都走这里：不让进程直接死掉
+        print_error(f"Could not fetch model list from {provider}: {type(e).__name__}: {e}")
 
     if not models:
-        print_error(f"No free models found for {provider}.")
-        raise SystemExit(1)
+        print_system_message(
+            f"No model list available. Enter a model ID manually "
+            f"(e.g. for {provider}), or press Ctrl+C to quit."
+        )
+    else:
+        console.print(f"\n[bold]Available models on {provider}:[/bold]\n")
+        for i, m in enumerate(models, 1):
+            console.print(f"  [cyan]{i:>3}[/cyan]. {m}")
+        console.print()
 
-    console.print(f"\n[bold]Available models on {provider}:[/bold]\n")
-    for i, m in enumerate(models, 1):
-        console.print(f"  [cyan]{i:>3}[/cyan]. {m}")
-
-    console.print()
+    prompt = (
+        "[bold]Select model (number or model ID): [/bold]"
+        if models
+        else "[bold]Model ID: [/bold]"
+    )
     while True:
         try:
-            choice = console.input("[bold]Select model (number or model ID): [/bold]").strip()
+            choice = console.input(prompt).strip()
         except (EOFError, KeyboardInterrupt):
             raise SystemExit(0)
         if not choice:
             continue
+        if not models:
+            return choice  # 没有列表时，任何非空字符串都当模型 ID
         # Number selection
         if choice.isdigit():
             idx = int(choice) - 1
