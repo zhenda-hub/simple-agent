@@ -67,11 +67,17 @@ class Agent:
                     idx = tc_delta.index
                     if idx not in tool_calls_map:
                         tool_calls_map[idx] = {"id": "", "name": "", "arguments": ""}
+                    # id/name 是整块发一次的；但部分兼容实现会重复发整块，
+                    # 也有少数实现会分片发。用 starts-with 合并同时兼顾两种情况：
+                    # 重复整块 → 取新的；分片续接 → 拼上。直接 += 会把重复的 id 拼成
+                    # "call_xcall_x"，回传 tool_call_id 时对不上。
                     if tc_delta.id:
-                        tool_calls_map[idx]["id"] += tc_delta.id
+                        cur, inc = tool_calls_map[idx]["id"], tc_delta.id
+                        tool_calls_map[idx]["id"] = inc if inc.startswith(cur) else cur + inc
                     if tc_delta.function:
                         if tc_delta.function.name:
-                            tool_calls_map[idx]["name"] += tc_delta.function.name
+                            cur, inc = tool_calls_map[idx]["name"], tc_delta.function.name
+                            tool_calls_map[idx]["name"] = inc if inc.startswith(cur) else cur + inc
                         if tc_delta.function.arguments:
                             tool_calls_map[idx]["arguments"] += tc_delta.function.arguments
 
