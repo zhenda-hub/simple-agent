@@ -1,6 +1,7 @@
 """Command execution tool with user confirmation for dangerous commands."""
 
 import os
+import re
 import subprocess
 
 from . import tool
@@ -8,11 +9,46 @@ from . import tool
 _timeout = int(os.getenv("CODE_EXECUTION_TIMEOUT", "30"))
 MAX_OUTPUT = 10000
 
-# Commands that need user confirmation
-_DANGEROUS_PATTERNS = (
-    "rm ", "del ", "rmdir", "rd ", "format ", "shutdown",
-    "taskkill", "reg ", "net ", "netsh ", "mklink",
-    "cipher", "diskpart", "bcdedit",
+# 需要用户确认的命令。POSIX 和 Windows/PowerShell 两套写法都覆盖。
+# 用整串正则搜索而不是 startswith：链式命令（a; b | c && d）里的危险段也要命中。
+# 只区分「读」和「写」：reg query / sc query / net use 这类只读查询不拦，
+# 否则到处弹确认框，用户会养成无脑按 y 的习惯，黑名单反而失效。
+_DANGEROUS_RE = re.compile(
+    "|".join(
+        [
+            # 删除 / 格式化 / 分区
+            r"\b(rm|deltree|sdelete|dd|diskpart|format-volume|clear-disk|"
+            r"initialize-disk|remove-partition|cipher)\b",
+            r"\b(rmdir|rd|del|erase|remove-item)\b",
+            r"\bformat\s+[a-z]:",
+            # 注册表 / 引导 / 卷影 / 事件日志 / 计划任务持久化
+            r"\breg(\.exe)?\s+(add|delete|import|load|restore)",
+            r"\b(regedit|bcdedit|bootrec|reagentc|vssadmin|wbadmin|wevtutil)\b",
+            r"\b(schtasks\s+/create|register-scheduled-task|new-itemproperty)\b",
+            # 进程 / 服务 / 账户 / 防火墙 / 权限
+            r"\b(taskkill|stop-process|stop-service|set-service|remove-service)\b",
+            r"\bsc(\.exe)?\s+(delete|stop|config|failure)",
+            r"\bnet(\.exe)?\s+(user|localgroup|share|stop)\b",
+            r"\b(netsh|set-netfirewallprofile|new-netfirewallrule|takeown)\b",
+            r"\bicacls\b[^|&;]*[-/](grant|deny|reset|setowner|remove)",
+            r"\bset-executionpolicy\b",
+            # 关机 / 重启 / 注销
+            r"\b(shutdown|restart-computer|stop-computer|logoff)\b",
+            # 下载即执行 / 绕过 / 静默安装
+            r"\b(invoke-expression|iex|mshta|bitsadmin|wmic)\b",
+            r"\bpowershell(\.exe)?\b[^|&;]*\s[-/]{1,2}e(nc|ncodedcommand)?\b",
+            r"\bcertutil(\.exe)?\b[^|&;]*-urlcache",
+            r"(\||;|&&)\s*(ba|z|pw|fi)?sh\b",
+            r"\bstart-process\b",
+            # git 破坏性操作
+            r"\bgit\s+(reset\s+--hard|clean\s+[^|&;]*-\w*f|"
+            r"push\b[^|&;]*--force|checkout\s+[-/]{1,2}\s*\.|"
+            r"restore\s+\.|filter-branch|branch\s+-d)",
+            # 镜像同步会删掉目标端多余文件
+            r"\brobocopy\b[^|&;]*[/-](mir|purge)\b",
+        ]
+    ),
+    re.IGNORECASE,
 )
 
 
@@ -22,12 +58,10 @@ def _truncate(text: str) -> str:
     return text[:MAX_OUTPUT] + f"\n... (truncated, {len(text)} total chars)"
 
 
-def _is_dangerous(cmd: str) -> bool:
-    lower = cmd.lower().strip()
-    for pattern in _DANGEROUS_PATTERNS:
-        if lower.startswith(pattern) or f" {pattern}" in lower or f"&&{pattern}" in lower or f"&{pattern}" in lower:
-            return True
-    return False
+def _danger_reason(cmd: str) -> str | None:
+    """Return the matched dangerous fragment, or None if the command looks safe."""
+    m = _DANGEROUS_RE.search(cmd)
+    return m.group(0).strip() if m else None
 
 
 @tool(
@@ -45,9 +79,11 @@ def _is_dangerous(cmd: str) -> bool:
     },
 )
 def run_command(command: str) -> str:
-    if _is_dangerous(command):
+    reason = _danger_reason(command)
+    if reason:
         from formatter import console
         console.print(f"\n[bold red]Dangerous command detected:[/bold red] {command}")
+        console.print(f"[red]  matched: {reason}[/red]")
         try:
             confirm = console.input("[bold yellow]Allow? (y/N): [/bold yellow]").strip().lower()
         except (EOFError, KeyboardInterrupt):
