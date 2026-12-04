@@ -16,6 +16,11 @@ from config import AgentConfig
 if sys.platform == "win32":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+    # stdin 只在被重定向/管道时才接管：那时默认编码是 gbk + errors=surrogateescape，
+    # UTF-8 中文字节会变成孤立代理字符（\udca8 之类），发请求时编码直接炸。
+    # tty 下不动：cp936 控制台手打中文本来就该按 gbk 解，硬转 UTF-8 反而乱码。
+    if not sys.stdin.isatty():
+        sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
 
 console = Console(force_terminal=True)
 
