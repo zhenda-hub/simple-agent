@@ -62,6 +62,8 @@ def select_model() -> str:
 
 
 def main():
+    resume = any(a in ("--resume", "-r") for a in sys.argv[1:])
+
     try:
         model = select_model()
         config = load_config(model)
@@ -69,9 +71,15 @@ def main():
         print_error(str(e))
         raise SystemExit(1)
 
-    agent = Agent(config)
+    agent = Agent(config, resume=resume)
     print_welcome(config)
-    print_system_message("Type your message and press Enter. /exit to quit, /clear to reset.\n")
+    if resume and agent.messages:
+        print_system_message(f"已恢复上次会话：{len(agent.messages)} 条消息")
+    print_system_message(
+        "Type your message and press Enter. /exit to quit, /clear to reset."
+        + ("" if resume else "  （--resume 恢复上次会话）")
+        + "\n"
+    )
 
     while True:
         user_input = prompt_user()

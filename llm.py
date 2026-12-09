@@ -31,3 +31,21 @@ class LLMClient:
         if tools:
             kwargs["tools"] = tools
         return self.client.chat.completions.create(**kwargs)
+
+    def summarize(self, text: str) -> str:
+        """把一段对话压成要点，用于上下文压缩。失败直接抛给调用方处理。"""
+        resp = self.client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "把下面的对话压缩成要点，只保留：用户的目标、做过什么、"
+                        "改过哪些文件、得出的结论。不要寒暄，不要重复原文。中文，200 字以内。"
+                    ),
+                },
+                {"role": "user", "content": text},
+            ],
+            stream=False,
+        )
+        return resp.choices[0].message.content or ""
