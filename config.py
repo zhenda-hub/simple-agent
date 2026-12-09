@@ -17,6 +17,20 @@ PROVIDERS = {
         "base_url": "https://openrouter.ai/api/v1",
         "api_key_env": "OPENROUTER_API_KEY",
     },
+    "zhipu": {
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "api_key_env": "ZHIPU_API_KEY",
+    },
+}
+
+# 没有标准 /v1/models 端点的 provider，直接用写死的模型表（顺带免一次网络请求）。
+# 免费政策会变，失效了就改这里或启动时手输模型 ID。
+_STATIC_MODELS = {
+    "zhipu": [
+        "glm-4.7-flash",
+        "glm-4.5-flash",
+        "glm-4-flash",
+    ],
 }
 
 # Keywords to exclude when listing SiliconFlow chat models
@@ -35,6 +49,7 @@ class AgentConfig:
     model: str
     max_iterations: int = 15
     code_timeout: int = 30
+    context_budget: int = 24000  # 字符预算，超了就把早期消息压成摘要
 
 
 def _detect_provider() -> tuple[str, str, str]:
@@ -59,6 +74,9 @@ def _detect_provider() -> tuple[str, str, str]:
 
 def fetch_free_models(provider: str, base_url: str, api_key: str) -> list[str]:
     """Fetch free/available model IDs from provider's /v1/models endpoint."""
+    if provider in _STATIC_MODELS:
+        return list(_STATIC_MODELS[provider])
+
     client = OpenAI(base_url=base_url, api_key=api_key)
     models = client.models.list()
 
@@ -88,4 +106,5 @@ def load_config(model: str) -> AgentConfig:
         model=model,
         max_iterations=int(os.getenv("MAX_ITERATIONS", "15")),
         code_timeout=int(os.getenv("CODE_EXECUTION_TIMEOUT", "30")),
+        context_budget=int(os.getenv("CONTEXT_BUDGET", "24000")),
     )
