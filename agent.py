@@ -3,9 +3,11 @@
 import json
 from datetime import datetime
 
+import memory
 from config import AgentConfig
 from formatter import (
     print_error,
+    print_system_message,
     print_tool_call,
     print_tool_result,
     console,
@@ -14,10 +16,10 @@ from llm import LLMClient
 from tools import execute_tool, get_tool_schemas
 
 class Agent:
-    def __init__(self, config: AgentConfig):
+    def __init__(self, config: AgentConfig, resume: bool = False):
         self.config = config
         self.llm = LLMClient(config)
-        self.messages: list[dict] = []
+        self.messages: list[dict] = memory.load_session() if resume else []
         self.system_prompt = self._build_system_prompt()
 
     def _build_system_prompt(self) -> str:
@@ -33,7 +35,11 @@ class Agent:
             "3. After receiving tool results, analyze them before responding.\n"
             "4. If a tool fails, explain the error and suggest alternatives.\n"
             "5. Be concise but thorough.\n"
-            "6. Always write files to the output/ directory. Create it if it doesn't exist.\n\n"
+            "6. Always write files to the output/ directory. Create it if it doesn't exist.\n"
+            "7. When you need several pieces of information, return multiple tool calls in "
+            "one message (they run in parallel) instead of one per turn - it saves API requests.\n"
+            "8. When the output is small, chain independent steps into ONE command "
+            "(e.g. `dir C:\\ && ipconfig`) instead of several turns.\n\n"
             f"Current date: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
             f"Available tools: {tool_names}"
         )
@@ -97,9 +103,24 @@ class Agent:
         self.messages.append({"role": "user", "content": user_input})
         tool_schemas = get_tool_schemas()
 
+        before = len(self.messages)
+        self.messages = memory.compact(
+            self.messages, self.llm.summarize, self.config.context_budget
+        )
+        if len(self.messages) < before:
+            print_system_message(
+                f"上下文已压缩：{before} 条 → {len(self.messages)} 条（早期内容已摘要）"
+            )
+
+        try:
+            self._loop(tool_schemas)
+        finally:
+            memory.save_session(self.messages)
+
+    def _loop(self, tool_schemas):
         for _ in range(self.config.max_iterations):
             console.print()
-            content, tool_calls, finish_reason = self._stream_response(tool_schemas)
+            content, tool_calls, _ = self._stream_response(tool_schemas)
 
             # Build assistant message for history
             msg_dict: dict = {"role": "assistant"}
@@ -119,7 +140,10 @@ class Agent:
                 ]
             self.messages.append(msg_dict)
 
-            if finish_reason == "stop":
+            # 看有没有工具调用，而不是看 finish_reason：部分兼容实现会在发出
+            # tool_calls 之后仍返回 finish_reason="stop"，那时按 stop 返回会把工具调用
+            # 静默丢掉，表现为「模型说要做事，然后什么都没发生」。
+            if not tool_calls:
                 return
 
             # Process tool calls
@@ -154,3 +178,4 @@ class Agent:
     def clear(self):
         """Clear conversation history."""
         self.messages.clear()
+        memory.save_session(self.messages)
