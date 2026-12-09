@@ -13,13 +13,21 @@ from rich.text import Text
 from config import AgentConfig
 
 # Force UTF-8 on Windows to avoid GBK encoding errors with emoji/unicode
+# 只在流还是原始 sys.__stdout__/__stderr__ 时才接管：被别人重定向过（pytest 的
+# 捕获、重定向到 StringIO 等）就不要动，否则会把别人的流换掉、拆台。
 if sys.platform == "win32":
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+    if sys.stdout is sys.__stdout__ and hasattr(sys.stdout, "buffer"):
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    if sys.stderr is sys.__stderr__ and hasattr(sys.stderr, "buffer"):
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
     # stdin 只在被重定向/管道时才接管：那时默认编码是 gbk + errors=surrogateescape，
     # UTF-8 中文字节会变成孤立代理字符（\udca8 之类），发请求时编码直接炸。
     # tty 下不动：cp936 控制台手打中文本来就该按 gbk 解，硬转 UTF-8 反而乱码。
-    if not sys.stdin.isatty():
+    if (
+        sys.stdin is sys.__stdin__
+        and hasattr(sys.stdin, "buffer")
+        and not sys.stdin.isatty()
+    ):
         sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
 
 console = Console(force_terminal=True)
