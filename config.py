@@ -21,6 +21,11 @@ PROVIDERS = {
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
         "api_key_env": "ZHIPU_API_KEY",
     },
+    # 本机 llama.cpp（llamacpp-moe-tuning skill 的 serve.ps1），不需要真 key
+    "local": {
+        "base_url": "http://127.0.0.1:18080/v1",
+        "api_key_env": "LOCAL_API_KEY",
+    },
 }
 
 # 没有标准 /v1/models 端点的 provider，直接用写死的模型表（顺带免一次网络请求）。
@@ -31,6 +36,8 @@ _STATIC_MODELS = {
         "glm-4.5-flash",
         "glm-4-flash",
     ],
+    # serve.ps1 用 --alias 固定的名字，换模型也不变
+    "local": ["local-vision"],
 }
 
 # Keywords to exclude when listing SiliconFlow chat models
@@ -58,6 +65,9 @@ def _detect_provider() -> tuple[str, str, str]:
     explicit = os.getenv("LLM_PROVIDER", "").lower()
     if explicit in PROVIDERS:
         key = os.getenv(PROVIDERS[explicit]["api_key_env"], "")
+        if explicit == "local":
+            # llama.cpp 不校验 key，缺省给个占位符，否则会退到别的 provider
+            return explicit, PROVIDERS[explicit]["base_url"], key or "none"
         if key and not key.startswith("sk-your"):
             return explicit, PROVIDERS[explicit]["base_url"], key
 
