@@ -64,6 +64,23 @@ def _danger_reason(cmd: str) -> str | None:
     return m.group(0).strip() if m else None
 
 
+def _decode(data: bytes) -> str:
+    """按字节解码子进程输出：先 UTF-8，不行再退 GBK，最后兜底替换。
+
+    text=True 会用 locale 默认编码（中文 Windows 上是 GBK）解码，
+    读 UTF-8 文件/输出时抛 UnicodeDecodeError，读取线程直接死掉，
+    stdout 变成空字符串 —— 表现为「Exit code: 0 但什么都没读到」。
+    """
+    if not data:
+        return ""
+    for enc in ("utf-8", "gbk"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
 @tool(
     name="run_command",
     description="Execute a shell command and return stdout, stderr, and exit code. OS is Windows.",
@@ -95,16 +112,16 @@ def run_command(command: str) -> str:
         result = subprocess.run(
             command,
             capture_output=True,
-            text=True,
             timeout=_timeout,
             shell=True,
         )
     except subprocess.TimeoutExpired:
         return f"Error: Command timed out after {_timeout} seconds."
 
+    stdout, stderr = _decode(result.stdout), _decode(result.stderr)
     parts = [f"Exit code: {result.returncode}"]
-    if result.stdout:
-        parts.append(f"Stdout:\n{_truncate(result.stdout)}")
-    if result.stderr:
-        parts.append(f"Stderr:\n{_truncate(result.stderr)}")
+    if stdout:
+        parts.append(f"Stdout:\n{_truncate(stdout)}")
+    if stderr:
+        parts.append(f"Stderr:\n{_truncate(stderr)}")
     return "\n".join(parts) if len(parts) > 1 else parts[0]
