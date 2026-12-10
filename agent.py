@@ -48,9 +48,24 @@ class Agent:
             f"Available tools: {tool_names}"
         )
 
+    def _request_messages(self) -> list[dict]:
+        """拼装请求：把历史里开头的 system 消息（压缩摘要）并入系统提示。
+
+        只能有一条 system，而且必须在最前面。deepseek/智谱容忍多条，
+        Qwen 的 chat template 直接 raise "System message must be at the beginning"。
+        """
+        sys_text = self.system_prompt
+        rest = self.messages
+        while rest and rest[0].get("role") == "system":
+            extra = rest[0].get("content") or ""
+            if extra:
+                sys_text = f"{sys_text}\n\n{extra}"
+            rest = rest[1:]
+        return [{"role": "system", "content": sys_text}] + rest
+
     def _stream_response(self, tool_schemas):
         """Stream LLM response, printing text in real-time. Returns (content, tool_calls, finish_reason)."""
-        request_messages = [{"role": "system", "content": self.system_prompt}] + self.messages
+        request_messages = self._request_messages()
 
         try:
             stream = self.llm.chat_stream(request_messages, tools=tool_schemas)

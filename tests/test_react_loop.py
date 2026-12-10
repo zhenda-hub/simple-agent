@@ -42,3 +42,25 @@ def test_stops_when_no_tool_calls():
     with patch.object(ag, "_stream_response", return_value=("done", [], "stop")) as stream:
         ag.run("你好")
     stream.assert_called_once()
+
+
+def test_request_has_single_system_message_at_front():
+    """压缩摘要也是 system，不能和系统提示并列——Qwen 模板会 raise。"""
+    from config import AgentConfig
+    from agent import Agent
+
+    cfg = AgentConfig(provider="local", api_key="none",
+                      base_url="http://127.0.0.1:18080/v1", model="local-vision")
+    a = Agent.__new__(Agent)
+    a.config = cfg
+    a.system_prompt = "SYS"
+    a.messages = [
+        {"role": "system", "content": "[早期对话摘要]\n之前聊过 X"},
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "hello"},
+    ]
+    req = a._request_messages()
+
+    assert [m["role"] for m in req] == ["system", "user", "assistant"]
+    assert req[0]["content"].startswith("SYS")
+    assert "之前聊过 X" in req[0]["content"]   # 摘要没丢，被并进去了
