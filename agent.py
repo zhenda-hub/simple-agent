@@ -41,6 +41,10 @@ class Agent:
             "8. When the output is small, chain independent steps into ONE command "
             "(e.g. `dir C:\\ && ipconfig`) instead of several turns.\n\n"
             f"Current date: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
+            f"You are running as model '{self.config.model_label or self.config.model}' "
+            f"(provider: {self.config.provider}, API id: {self.config.model}).\n"
+            "If asked which model you are, answer with that name directly - never run commands "
+            "to inspect the machine or its Python packages to find out.\n"
             f"Available tools: {tool_names}"
         )
 

@@ -54,6 +54,7 @@ class AgentConfig:
     api_key: str
     base_url: str
     model: str
+    model_label: str = ""  # 展示用的人类可读模型名（未设置则等于 model）
     max_iterations: int = 15
     code_timeout: int = 30
     context_budget: int = 24000  # 字符预算，超了就把早期消息压成摘要
@@ -114,6 +115,8 @@ def load_config(model: str) -> AgentConfig:
         api_key=api_key,
         base_url=base_url,
         model=model,
+        # API 用的 model 往往是别名（如 local-vision），说给人听要用真名
+        model_label=os.getenv("MODEL_LABEL", "") or model,
         max_iterations=int(os.getenv("MAX_ITERATIONS", "15")),
         code_timeout=int(os.getenv("CODE_EXECUTION_TIMEOUT", "30")),
         context_budget=int(os.getenv("CONTEXT_BUDGET", "24000")),
