@@ -20,3 +20,11 @@ Thumbs.db
 
 # Agent output
 output/
+
+# Coverage
+.coverage
+.coverage.*
+htmlcov/
+
+# 本地笔记（不随仓库分发）
+cv_pj.md
