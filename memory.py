@@ -13,7 +13,19 @@ KEEP_RECENT = 6  # 保留最近 N 条原始消息
 SESSION_PATH = Path("output/session.json")
 
 
+IMAGE_CHARS = 1200  # 一张图在请求里再大，预算也只按这个数算
+
+
 def _msg_size(msg: dict) -> int:
+    content = msg.get("content")
+    if isinstance(content, list):  # vision 消息：text 片段算字数，图片算固定值
+        n = 0
+        for part in content:
+            if part.get("type") == "image_url":
+                n += IMAGE_CHARS
+            else:
+                n += len(part.get("text") or "")
+        return n + len(json.dumps(msg.get("tool_calls") or "", ensure_ascii=False))
     return len(json.dumps(msg, ensure_ascii=False))
 
 
@@ -30,7 +42,10 @@ def _transcript(messages: list[dict]) -> str:
     lines = []
     for m in messages:
         role = m.get("role", "?")
-        content = (m.get("content") or "").strip()
+        content = m.get("content") or ""
+        if isinstance(content, list):  # vision 消息：只取文字片段
+            content = " ".join(p.get("text") or "" for p in content)
+        content = content.strip()
         if role == "assistant" and m.get("tool_calls"):
             names = ", ".join(tc["function"]["name"] for tc in m["tool_calls"])
             content = f"{content}\n[调用工具: {names}]".strip()
@@ -68,9 +83,31 @@ def compact(messages: list[dict], summarize, budget: int = DEFAULT_BUDGET,
     return [{"role": "system", "content": f"[早期对话摘要]\n{summary}"}] + tail
 
 
+def _without_images(messages: list[dict]) -> list[dict]:
+    """落盘前把 base64 换成占位符：session.json 不能被几十张图撑成几十 MB。"""
+    out = []
+    for msg in messages:
+        content = msg.get("content")
+        if isinstance(content, list) and any(
+            p.get("type") == "image_url" for p in content
+        ):
+            msg = dict(msg)
+            msg["content"] = [
+                {"type": "text", "text": "[图片：当轮已发送，未随会话保存]"}
+                if p.get("type") == "image_url"
+                else p
+                for p in content
+            ]
+        out.append(msg)
+    return out
+
+
 def save_session(messages: list[dict], path: Path = SESSION_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(messages, ensure_ascii=False, indent=1), encoding="utf-8")
+    path.write_text(
+        json.dumps(_without_images(messages), ensure_ascii=False, indent=1),
+        encoding="utf-8",
+    )
 
 
 def load_session(path: Path = SESSION_PATH) -> list[dict]:

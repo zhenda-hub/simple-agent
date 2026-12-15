@@ -44,7 +44,8 @@ def print_welcome(config: AgentConfig):
                 if config.provider == "local"
                 else ""
             )
-            + "\n[dim]Esc 中断  ·  Ctrl+C 退出  ·  /clear 重置  ·  /exit 退出[/dim]",
+            + "\n[dim]Esc 中断  ·  Ctrl+C 退出  ·  /clear 重置  ·  /exit 退出[/dim]"
+            + "\n[dim]图片：复制图片文件 → Ctrl+V 粘贴路径（会自动当图片发出去）[/dim]",
             title="[bold cyan]Simple Agent[/bold cyan]",
             border_style="cyan",
         )

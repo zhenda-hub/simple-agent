@@ -5,6 +5,7 @@ from datetime import datetime
 
 import interrupt
 import memory
+import vision
 from config import AgentConfig
 from formatter import (
     print_error,
@@ -143,7 +144,12 @@ class Agent:
 
     def run(self, user_input: str):
         """Run the ReAct loop for a single user input."""
-        self.messages.append({"role": "user", "content": user_input})
+        images = vision.find_images(user_input)
+        if images:
+            print_system_message("已附图：" + "、".join(p.name for p in images))
+        self.messages.append(
+            {"role": "user", "content": vision.user_content(user_input, images)}
+        )
         tool_schemas = get_tool_schemas()
 
         before = len(self.messages)

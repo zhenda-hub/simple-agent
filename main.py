@@ -3,6 +3,7 @@
 import os
 import sys
 
+import vision
 from config import _detect_provider, fetch_free_models, load_config
 from formatter import (
     console,
@@ -89,8 +90,22 @@ def main():
 
     while True:
         print_status(config)
-        user_input = prompt_user()
+        # 提示符期间盯键盘：按 Ctrl+V 的瞬间就抓图并显示，不等回车。
+        # 复制动作本身不算数 —— 只有真按了键才拿。
+        watcher = vision.PasteWatcher()
+        watcher.start()
+        raw = prompt_user()
+        watcher.stop()
+        if watcher.image:  # 按键那一下已经抓过图，别再抓一次
+            path = str(watcher.image.resolve())
+            text = raw.replace(vision.CTRL_V, "").replace("^V", "").strip()
+            # 终端自己也把路径粘进来了就只留一份
+            user_input = text if path in text else f"{text} {path}".strip()
+        else:
+            user_input = vision.expand_ctrl_v(raw)  # 兜底：键没被监听到的情形
         if not user_input:
+            # 空回车什么都不做太像「卡住了」：说明一下到底收到了什么
+            print_system_message("没读到内容。粘贴图片用 /img，或确认终端把粘贴交给程序了")
             continue
 
         lower = user_input.lower()
@@ -101,8 +116,15 @@ def main():
             agent.clear()
             print_system_message("Conversation cleared.")
             continue
+        if lower == "/img":  # 后路：直接抓当前剪贴板图片，不依赖 ^V
+            image = vision.grab_clipboard_image()
+            if not image:
+                print_system_message("剪贴板里没有图片")
+                continue
+            user_input = f"请看这张图 {image.resolve()}"
+            lower = ""
         if lower == "/help":
-            print_system_message("Commands: /exit, /clear, /help")
+            print_system_message("Commands: /exit, /clear, /help, /img")
             continue
 
         try:
