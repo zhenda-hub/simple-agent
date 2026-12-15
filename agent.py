@@ -3,10 +3,13 @@
 import json
 from datetime import datetime
 
+import interrupt
 import memory
 from config import AgentConfig
 from formatter import (
     print_error,
+    print_reasoning,
+    print_reasoning_header,
     print_system_message,
     print_tool_call,
     print_tool_result,
@@ -77,37 +80,58 @@ class Agent:
         content_parts: list[str] = []
         tool_calls_map: dict[int, dict] = {}
         finish_reason = None
+        # Esc 中断时 _loop 要从这里取回已经流出来的东西，见 _loop 的 Interrupted 分支
+        self._partial = (content_parts, tool_calls_map)
+        thinking = thinking_done = False
 
-        for chunk in stream:
-            delta = chunk.choices[0].delta
+        try:
+            for chunk in stream:
+                interrupt.check()  # Esc → Interrupted，收尾交给 _loop
+                delta = chunk.choices[0].delta
 
-            # Print text immediately, char by char
-            if delta.content:
-                content_parts.append(delta.content)
-                console.print(delta.content, end="", highlight=False)
+                # 思考内容：暗色流式打印，只给人看，不进 messages（不回传给模型）
+                reasoning = getattr(delta, "reasoning_content", None)
+                if reasoning:
+                    if not thinking:
+                        thinking = True
+                        print_reasoning_header()
+                    print_reasoning(reasoning)
 
-            # Accumulate tool call deltas
-            if delta.tool_calls:
-                for tc_delta in delta.tool_calls:
-                    idx = tc_delta.index
-                    if idx not in tool_calls_map:
-                        tool_calls_map[idx] = {"id": "", "name": "", "arguments": ""}
-                    # id/name 是整块发一次的；但部分兼容实现会重复发整块，
-                    # 也有少数实现会分片发。用 starts-with 合并同时兼顾两种情况：
-                    # 重复整块 → 取新的；分片续接 → 拼上。直接 += 会把重复的 id 拼成
-                    # "call_xcall_x"，回传 tool_call_id 时对不上。
-                    if tc_delta.id:
-                        cur, inc = tool_calls_map[idx]["id"], tc_delta.id
-                        tool_calls_map[idx]["id"] = inc if inc.startswith(cur) else cur + inc
-                    if tc_delta.function:
-                        if tc_delta.function.name:
-                            cur, inc = tool_calls_map[idx]["name"], tc_delta.function.name
-                            tool_calls_map[idx]["name"] = inc if inc.startswith(cur) else cur + inc
-                        if tc_delta.function.arguments:
-                            tool_calls_map[idx]["arguments"] += tc_delta.function.arguments
+                # Print text immediately, char by char
+                if delta.content:
+                    if thinking and not thinking_done:
+                        thinking_done = True
+                        console.print()  # 思考结束，正文另起一行
+                    content_parts.append(delta.content)
+                    console.print(delta.content, end="", highlight=False)
 
-            if chunk.choices[0].finish_reason:
-                finish_reason = chunk.choices[0].finish_reason
+                # Accumulate tool call deltas
+                if delta.tool_calls:
+                    for tc_delta in delta.tool_calls:
+                        idx = tc_delta.index
+                        if idx not in tool_calls_map:
+                            tool_calls_map[idx] = {"id": "", "name": "", "arguments": ""}
+                        # id/name 是整块发一次的；但部分兼容实现会重复发整块，
+                        # 也有少数实现会分片发。用 starts-with 合并同时兼顾两种情况：
+                        # 重复整块 → 取新的；分片续接 → 拼上。直接 += 会把重复的 id 拼成
+                        # "call_xcall_x"，回传 tool_call_id 时对不上。
+                        if tc_delta.id:
+                            cur, inc = tool_calls_map[idx]["id"], tc_delta.id
+                            tool_calls_map[idx]["id"] = inc if inc.startswith(cur) else cur + inc
+                        if tc_delta.function:
+                            if tc_delta.function.name:
+                                cur, inc = tool_calls_map[idx]["name"], tc_delta.function.name
+                                tool_calls_map[idx]["name"] = inc if inc.startswith(cur) else cur + inc
+                            if tc_delta.function.arguments:
+                                tool_calls_map[idx]["arguments"] += tc_delta.function.arguments
+
+                if chunk.choices[0].finish_reason:
+                    finish_reason = chunk.choices[0].finish_reason
+        except (interrupt.Interrupted, KeyboardInterrupt):
+            close = getattr(stream, "close", None)
+            if close:
+                close()  # 中断后主动断开流，不然 HTTP 连接挂到 GC 才收
+            raise
 
         # Final newline after streaming text
         if content_parts:
@@ -136,10 +160,27 @@ class Agent:
         finally:
             memory.save_session(self.messages)
 
+    def _interrupt(self):
+        """
+        Esc 一次收尾。Ctrl+C 不走这里（那是退出）。
+
+        只保留已流出的正文，**丢掉半截 tool_calls**：流被切断时 arguments 是截断的
+        JSON，写进历史后下一轮请求会 400（tools 参数解析失败）。
+        """
+        parts, _ = getattr(self, "_partial", ([], {}))
+        text = "".join(parts).strip()
+        if text:
+            self.messages.append({"role": "assistant", "content": f"{text}\n\n[已中断]"})
+        print_system_message("⏹ 已中断本轮（历史保留，可继续聊）")
+
     def _loop(self, tool_schemas):
         for _ in range(self.config.max_iterations):
             console.print()
-            content, tool_calls, _ = self._stream_response(tool_schemas)
+            try:
+                content, tool_calls, _ = self._stream_response(tool_schemas)
+            except interrupt.Interrupted:  # 只有 Esc 停这一轮；Ctrl+C 交给 main 退出
+                self._interrupt()
+                return
 
             # Build assistant message for history
             msg_dict: dict = {"role": "assistant"}
@@ -166,22 +207,34 @@ class Agent:
                 return
 
             # Process tool calls
-            for tc in tool_calls:
+            for pos, tc in enumerate(tool_calls):
                 tool_name = tc["name"]
                 raw_args = tc["arguments"]
                 try:
-                    args = json.loads(raw_args)
-                except json.JSONDecodeError as e:
-                    result = f"Error: Invalid tool arguments JSON: {e}\nRaw arguments: {raw_args[:500]}"
-                    print_tool_result(tool_name, result, is_error=True)
-                    self.messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc["id"],
-                        "content": result,
-                    })
-                    continue
-                print_tool_call(tool_name, args)
-                result = execute_tool(tool_name, args)
+                    try:
+                        args = json.loads(raw_args)
+                    except json.JSONDecodeError as e:
+                        result = f"Error: Invalid tool arguments JSON: {e}\nRaw arguments: {raw_args[:500]}"
+                        print_tool_result(tool_name, result, is_error=True)
+                        self.messages.append({
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "content": result,
+                        })
+                        continue
+                    print_tool_call(tool_name, args)
+                    result = execute_tool(tool_name, args)
+                except interrupt.Interrupted:
+                    # 已经发出去的 tool_calls 必须每个都补一条 tool 消息，
+                    # 否则下一轮报 "tool_calls must be followed by tool responses"。
+                    for pending in tool_calls[pos:]:
+                        self.messages.append({
+                            "role": "tool",
+                            "tool_call_id": pending["id"],
+                            "content": "Error: interrupted by user (Esc).",
+                        })
+                    self._interrupt()
+                    return
 
                 is_error = result.startswith("Error:")
                 print_tool_result(tool_name, result, is_error=is_error)

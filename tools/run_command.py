@@ -3,6 +3,9 @@
 import os
 import re
 import subprocess
+import time
+
+import interrupt as esc
 
 from . import tool
 
@@ -81,6 +84,37 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """杀整棵进程树。shell=True 下 cmd.exe 自己死了，孙子还活着——只用 kill() 收不干净。"""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+            capture_output=True,
+        )
+    else:
+        proc.kill()
+
+
+def _run(command: str) -> tuple[bytes, bytes, int]:
+    """跑命令并按 Esc 中断 / 超时。轮询而不是阻塞等，否则 Esc 无从生效。"""
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
+    deadline = time.monotonic() + _timeout
+    try:
+        while True:
+            try:
+                out, err = proc.communicate(timeout=0.1)
+                return out, err, proc.returncode
+            except subprocess.TimeoutExpired:
+                if esc.esc_pressed():
+                    raise esc.Interrupted
+                if time.monotonic() > deadline:
+                    raise
+    except BaseException:
+        # 不管是 Esc 还是 Ctrl+C，都不把子进程留在后台跑。
+        _kill_tree(proc)
+        raise
+
+
 @tool(
     name="run_command",
     description="Execute a shell command and return stdout, stderr, and exit code. OS is Windows.",
@@ -108,18 +142,15 @@ def run_command(command: str) -> str:
         if confirm != "y":
             return "Error: Command rejected by user."
 
+    # Esc 中断不在这里包住：让它冒到 Agent._loop，统一收尾（补 tool 结果 + 回提示符）。
+    # 包住的话模型只会收到一条 error，然后自己再试一次——违背“立刻停”。
     try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            timeout=_timeout,
-            shell=True,
-        )
+        stdout, stderr, code = _run(command)
     except subprocess.TimeoutExpired:
         return f"Error: Command timed out after {_timeout} seconds."
 
-    stdout, stderr = _decode(result.stdout), _decode(result.stderr)
-    parts = [f"Exit code: {result.returncode}"]
+    stdout, stderr = _decode(stdout), _decode(stderr)
+    parts = [f"Exit code: {code}"]
     if stdout:
         parts.append(f"Stdout:\n{_truncate(stdout)}")
     if stderr:

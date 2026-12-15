@@ -77,6 +77,16 @@ def print_tool_result(name: str, result: str, is_error: bool = False):
     )
 
 
+def print_reasoning_header():
+    """思考段落的标题，只在第一次有 reasoning 时打一次。"""
+    console.print("[dim]💭 思考中…[/dim]")
+
+
+def print_reasoning(text: str):
+    """流式打印思考内容：暗色、不换行、不进 messages（不回传给模型）。"""
+    console.print(text, style="dim", end="", highlight=False)
+
+
 def print_system_message(content: str):
     """Dim system-level messages."""
     console.print(f"[dim]{content}[/dim]")

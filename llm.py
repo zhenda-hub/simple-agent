@@ -19,6 +19,7 @@ class LLMClient:
                 "X-Title": "simple-agent",
             }
         self.client = OpenAI(**kwargs)
+        self.config = config
         self.model = config.model
 
     def chat_stream(self, messages: list[dict], tools: list[dict] | None = None):
@@ -30,6 +31,10 @@ class LLMClient:
         }
         if tools:
             kwargs["tools"] = tools
+        level = getattr(self.config, "reasoning_level", "")
+        if level:
+            # 服务端不认时会被忽略；不传则用模型模板默认（Qwen4 = high）
+            kwargs["extra_body"] = {"reasoning_effort": level}
         return self.client.chat.completions.create(**kwargs)
 
     def summarize(self, text: str) -> str:

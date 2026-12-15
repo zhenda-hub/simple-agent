@@ -62,6 +62,7 @@ class AgentConfig:
     max_iterations: int = 15
     code_timeout: int = 30
     context_budget: int = 24000  # 字符预算，超了就把早期消息压成摘要
+    reasoning_level: str = ""  # 思考档位；空 = 不传，由模型 chat template 决定
 
 
 def _detect_provider() -> tuple[str, str, str]:
@@ -148,4 +149,5 @@ def load_config(model: str) -> AgentConfig:
         code_timeout=int(os.getenv("CODE_EXECUTION_TIMEOUT", "30")),
         # 预算按窗口 60%，中文约 1 字符 = 1 token
         context_budget=int(explicit) if explicit else (int(n_ctx * 0.6) if n_ctx else 24000),
+        reasoning_level=os.getenv("REASONING_EFFORT", "").strip().lower(),
     )

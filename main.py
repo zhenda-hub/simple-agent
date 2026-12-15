@@ -105,7 +105,12 @@ def main():
             print_system_message("Commands: /exit, /clear, /help")
             continue
 
-        agent.run(user_input)
+        try:
+            agent.run(user_input)
+        except KeyboardInterrupt:
+            # Ctrl+C 不是「中断这一轮」，是「走人」：Esc 才是中断。
+            print_system_message("已退出（历史已保存，--resume 可恢复）")
+            break
 
 
 if __name__ == "__main__":
