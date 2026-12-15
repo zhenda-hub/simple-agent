@@ -34,20 +34,58 @@ console = Console(force_terminal=True)
 
 
 def print_welcome(config: AgentConfig):
-    """Display startup banner."""
+    """启动面板：只说在哪跑、怎么操作。模型和思考档位在每轮的状态条里。"""
     console.print()
     console.print(
         Panel(
-            f"[bold]Provider:[/bold] {config.provider}\n"
-            f"[bold]Model:[/bold]    {config.model_label or config.model}"
+            f"[bold]Provider:[/bold] {config.provider}"
             + (
-                f"\n[dim]          ({config.model})[/dim]"
-                if config.model_label and config.model_label != config.model
+                f"  [dim]{config.base_url}[/dim]"
+                if config.provider == "local"
                 else ""
-            ),
+            )
+            + "\n[dim]Esc 中断  ·  Ctrl+C 退出  ·  /clear 重置  ·  /exit 退出[/dim]",
             title="[bold cyan]Simple Agent[/bold cyan]",
             border_style="cyan",
         )
+    )
+
+
+def _status_text(config: AgentConfig) -> str:
+    """一行状态：模型 + 思考档位。"""
+    return (
+        f"{config.model_label or config.model}"
+        f"  ·  思考 {config.reasoning_level or 'template'}"
+    )
+
+
+def set_title(config: AgentConfig):
+    """把终端窗口/标签页标题钉成「模型 · 思考档位」，切走再回来也看得见。
+
+    OSC 0 转义序列（ESC ] 0 ; 文字 BEL），只改标题栏，不往正文打印任何东西。
+    conhost / Windows Terminal / VS Code 终端都认；被 shell 自己的标题覆盖属正常。
+    """
+    try:
+        if not sys.stdout.isatty():
+            return  # 管道 / 重定向 / pytest 捕获：发出去只会变成乱字符
+        sys.stdout.write(f"]0;{_status_text(config)}")
+        sys.stdout.flush()
+    except Exception:
+        pass  # 老终端不支持 OSC，静默跳过
+
+
+def print_status(config: AgentConfig):
+    """每轮输入前的状态条：整条横线打头，和正文/思考在视觉上分开。"""
+    console.print()
+    console.rule(
+        Text.assemble(
+            ("⚙ ", "cyan"),
+            (config.model_label or config.model, "bold cyan"),
+            ("    思考 ", "cyan dim"),
+            (config.reasoning_level or "template", "bold yellow"),
+        ),
+        style="cyan",
+        align="left",
     )
 
 

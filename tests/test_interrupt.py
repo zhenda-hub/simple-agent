@@ -146,3 +146,32 @@ def test_reasoning_is_shown_but_not_persisted(capsys):
     assert "先想想" in out and "答案" in out   # 思考 + 正文都打出来了
     assert ag.messages[-1] == {"role": "assistant", "content": "答案"}  # 思考没进历史
 
+
+def test_set_title_emits_osc_only_on_tty(monkeypatch):
+    """标题走 OSC 0：真终端才发，管道一律不发。"""
+    import formatter
+
+    class FakeOut:
+        def __init__(self, tty):
+            self.tty, self.buf = tty, ""
+
+        def isatty(self):
+            return self.tty
+
+        def write(self, s):
+            self.buf += s
+
+        def flush(self):
+            pass
+
+    fake_sys = type("S", (), {})()
+    for tty in (True, False):
+        out = FakeOut(tty)
+        fake_sys.stdout = out
+        monkeypatch.setattr(formatter, "sys", fake_sys)
+        formatter.set_title(CFG)
+        if tty:
+            assert out.buf.startswith("]0;") and out.buf.endswith("")
+            assert "思考" in out.buf
+        else:
+            assert out.buf == ""

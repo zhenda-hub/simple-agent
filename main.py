@@ -8,7 +8,9 @@ from formatter import (
     console,
     print_error,
     print_system_message,
+    print_status,
     print_welcome,
+    set_title,
     prompt_user,
 )
 from agent import Agent
@@ -78,17 +80,15 @@ def main():
         print_error(str(e))
         raise SystemExit(1)
 
+    set_title(config)
     agent = Agent(config, resume=resume)
-    print_welcome(config)
     if resume and agent.messages:
         print_system_message(f"已恢复上次会话：{len(agent.messages)} 条消息")
-    print_system_message(
-        "Type your message and press Enter. /exit to quit, /clear to reset."
-        + ("" if resume else "  （--resume 恢复上次会话）")
-        + "\n"
-    )
+    print_welcome(config)
+    console.print()
 
     while True:
+        print_status(config)
         user_input = prompt_user()
         if not user_input:
             continue
