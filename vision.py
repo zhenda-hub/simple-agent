@@ -104,7 +104,9 @@ if (-not $img) { exit 1 }
 $img.Save($env:DST, [System.Drawing.Imaging.ImageFormat]::Png)
 """
 
-CLIP_DIR = Path("output/images")
+# 每次启动算一个会话：图片各存各的文件夹，不堆在一起
+SESSION_ID = f"{datetime.now():%Y%m%d-%H%M%S}"
+CLIP_DIR = Path("output") / "images" / SESSION_ID
 CTRL_V = "\x16"
 
 
@@ -172,7 +174,7 @@ def expand_ctrl_v(prompt: str, verbose: bool = True) -> str:
     image = grab_clipboard_image()
     if image:
         if verbose:
-            print(f"[剪贴板] 取到图片：{image.name}", flush=True)
+            print(f"[剪贴板] 取到图片：{image.resolve()}", flush=True)
         return f"{text} {image.resolve()}".strip()
     clip = grab_clipboard_text()
     if clip:
@@ -222,11 +224,10 @@ class PasteWatcher(threading.Thread):
 
     def _on_paste(self):
         image = grab_clipboard_image()
-        if image:
-            self.image = image
-            self._announce(f"[图片] 已捕获 {image.name}（直接回车就发送）")
-        else:
-            self._announce("[剪贴板] 按了 Ctrl+V，但里面没有图片")
+        if not image:
+            return  # 文本粘贴归终端自己处理，别插话、别擦掉已粘贴的行
+        self.image = image
+        self._announce(f"[图片] 已捕获 {image.resolve()}（直接回车就发送）")
 
     def _announce(self, text: str):
         # 回车 + 清行：抹掉当前输入行，免得提示符和提示语糊在一起

@@ -146,7 +146,12 @@ class Agent:
         """Run the ReAct loop for a single user input."""
         images = vision.find_images(user_input)
         if images:
-            print_system_message("已附图：" + "、".join(p.name for p in images))
+            print_system_message("已附图：" + "、".join(str(p.resolve()) for p in images))
+            # 不说这一句, 小模型会无视图、转去写脚本分析像素
+            user_input += (
+                f"\n\n[图片已附在本条消息里，共 {len(images)} 张，图像内容你可以直接看到。"
+                "请直接看图回答，不要写脚本或用命令行分析像素。]"
+            )
         self.messages.append(
             {"role": "user", "content": vision.user_content(user_input, images)}
         )
