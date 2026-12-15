@@ -2,11 +2,14 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 from openai import OpenAI
 
 load_dotenv()
+
+PROFILE_DIR = Path(__file__).parent / "profiles"
 
 PROVIDERS = {
     "siliconflow": {
@@ -105,6 +108,17 @@ def fetch_free_models(provider: str, base_url: str, api_key: str) -> list[str]:
             continue
         result.append(mid)
     return sorted(result)
+
+
+def load_profile(name: str) -> None:
+    """加载 profiles/<name>.env，覆盖 .env 里的同名项（key 等公共项继续生效）。"""
+    path = PROFILE_DIR / f"{name}.env"
+    if not path.exists():
+        available = sorted(p.stem for p in PROFILE_DIR.glob("*.env")) if PROFILE_DIR.is_dir() else []
+        raise SystemExit(
+            f"没有这个配置：{path}" + (f"\n可用：{', '.join(available)}" if available else "")
+        )
+    load_dotenv(path, override=True)
 
 
 def load_config(model: str) -> AgentConfig:
