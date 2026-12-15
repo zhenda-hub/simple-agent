@@ -1,8 +1,11 @@
 """Configuration loading for the agent."""
 
+import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.request import urlopen
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -121,10 +124,28 @@ def load_profile(name: str) -> None:
     load_dotenv(path, override=True)
 
 
+def _warn_if_budget_exceeds_window(cfg: AgentConfig) -> None:
+    """本地服务：预算字符数超过服务端 n_ctx 时提醒（中文约 1 字符 = 1 token）。"""
+    if cfg.provider != "local":
+        return
+    try:
+        url = cfg.base_url.rstrip("/").removesuffix("/v1") + "/props"
+        with urlopen(url, timeout=1.5) as resp:
+            n_ctx = json.load(resp)["default_generation_settings"]["n_ctx"]
+    except Exception:
+        return  # 服务没起 / 没这个端点，静默跳过
+    if cfg.context_budget > n_ctx:
+        print(
+            f"⚠ CONTEXT_BUDGET={cfg.context_budget} 字符可能超过服务端窗口 "
+            f"{n_ctx} token（中文约 1 字符 = 1 token，建议 {int(n_ctx * 0.6)}）",
+            file=sys.stderr,
+        )
+
+
 def load_config(model: str) -> AgentConfig:
     """Load configuration with the selected model."""
     provider, base_url, api_key = _detect_provider()
-    return AgentConfig(
+    cfg = AgentConfig(
         provider=provider,
         api_key=api_key,
         base_url=base_url,
@@ -135,3 +156,5 @@ def load_config(model: str) -> AgentConfig:
         code_timeout=int(os.getenv("CODE_EXECUTION_TIMEOUT", "30")),
         context_budget=int(os.getenv("CONTEXT_BUDGET", "24000")),
     )
+    _warn_if_budget_exceeds_window(cfg)
+    return cfg

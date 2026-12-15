@@ -39,7 +39,12 @@ def print_welcome(config: AgentConfig):
     console.print(
         Panel(
             f"[bold]Provider:[/bold] {config.provider}\n"
-            f"[bold]Model:[/bold]    {config.model}",
+            f"[bold]Model:[/bold]    {config.model_label or config.model}"
+            + (
+                f"\n[dim]          ({config.model})[/dim]"
+                if config.model_label and config.model_label != config.model
+                else ""
+            ),
             title="[bold cyan]Simple Agent[/bold cyan]",
             border_style="cyan",
         )
