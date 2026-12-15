@@ -12,8 +12,6 @@ from openai import OpenAI
 
 load_dotenv()
 
-PROFILE_DIR = Path(__file__).parent / "profiles"
-
 PROVIDERS = {
     "siliconflow": {
         "base_url": "https://api.siliconflow.cn/v1",
@@ -113,48 +111,41 @@ def fetch_free_models(provider: str, base_url: str, api_key: str) -> list[str]:
     return sorted(result)
 
 
-def load_profile(name: str) -> None:
-    """加载 profiles/<name>.env，覆盖 .env 里的同名项（key 等公共项继续生效）。"""
-    path = PROFILE_DIR / f"{name}.env"
-    if not path.exists():
-        available = sorted(p.stem for p in PROFILE_DIR.glob("*.env")) if PROFILE_DIR.is_dir() else []
-        raise SystemExit(
-            f"没有这个配置：{path}" + (f"\n可用：{', '.join(available)}" if available else "")
-        )
-    load_dotenv(path, override=True)
-
-
-def _warn_if_budget_exceeds_window(cfg: AgentConfig) -> None:
-    """本地服务：预算字符数超过服务端 n_ctx 时提醒（中文约 1 字符 = 1 token）。"""
-    if cfg.provider != "local":
-        return
+def _probe_local(provider: str, base_url: str) -> dict:
+    """本地服务的 /props：n_ctx 和 model_path。服务没起 / 非本地返回空。"""
+    if provider != "local":
+        return {}
     try:
-        url = cfg.base_url.rstrip("/").removesuffix("/v1") + "/props"
+        url = base_url.rstrip("/").removesuffix("/v1") + "/props"
         with urlopen(url, timeout=1.5) as resp:
-            n_ctx = json.load(resp)["default_generation_settings"]["n_ctx"]
+            return json.load(resp)
     except Exception:
-        return  # 服务没起 / 没这个端点，静默跳过
-    if cfg.context_budget > n_ctx:
-        print(
-            f"⚠ CONTEXT_BUDGET={cfg.context_budget} 字符可能超过服务端窗口 "
-            f"{n_ctx} token（中文约 1 字符 = 1 token，建议 {int(n_ctx * 0.6)}）",
-            file=sys.stderr,
-        )
+        return {}
 
 
 def load_config(model: str) -> AgentConfig:
     """Load configuration with the selected model."""
     provider, base_url, api_key = _detect_provider()
-    cfg = AgentConfig(
+    props = _probe_local(provider, base_url)
+    n_ctx = props.get("default_generation_settings", {}).get("n_ctx")
+    explicit = os.getenv("CONTEXT_BUDGET", "").strip()
+    if explicit and n_ctx and int(explicit) > n_ctx:
+        print(
+            f"⚠ CONTEXT_BUDGET={explicit} 超过服务端窗口 {n_ctx} token"
+            f"（中文约 1 字符 = 1 token），建议 {int(n_ctx * 0.6)}",
+            file=sys.stderr,
+        )
+    return AgentConfig(
         provider=provider,
         api_key=api_key,
         base_url=base_url,
         model=model,
-        # API 用的 model 往往是别名（如 local-vision），说给人听要用真名
-        model_label=os.getenv("MODEL_LABEL", "") or model,
+        # API 里的 model 只是别名（local-vision），说给人听用权重文件名；MODEL_LABEL 可覆盖
+        model_label=os.getenv("MODEL_LABEL", "").strip()
+        or Path(props.get("model_path") or "").stem
+        or model,
         max_iterations=int(os.getenv("MAX_ITERATIONS", "15")),
         code_timeout=int(os.getenv("CODE_EXECUTION_TIMEOUT", "30")),
-        context_budget=int(os.getenv("CONTEXT_BUDGET", "24000")),
+        # 预算按窗口 60%，中文约 1 字符 = 1 token
+        context_budget=int(explicit) if explicit else (int(n_ctx * 0.6) if n_ctx else 24000),
     )
-    _warn_if_budget_exceeds_window(cfg)
-    return cfg

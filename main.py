@@ -3,7 +3,7 @@
 import os
 import sys
 
-from config import _detect_provider, fetch_free_models, load_config, load_profile
+from config import _detect_provider, fetch_free_models, load_config
 from formatter import (
     console,
     print_error,
@@ -15,7 +15,7 @@ from agent import Agent
 
 
 def select_model() -> str:
-    """本地：模型由 profile 决定，不交互。云端：列出来让用户选。"""
+    """Fetch free models and let the user pick one. Falls back to manual input."""
     provider, base_url, api_key = _detect_provider()
 
     if provider == "local":
@@ -68,27 +68,7 @@ def select_model() -> str:
         print_error(f"Unknown model: {choice}")
 
 
-def _take_profile() -> str | None:
-    """取走 --profile <name>，返回名字（找不到返回 None）。"""
-    argv = sys.argv[1:]
-    for i, arg in enumerate(argv):
-        if arg in ("--profile", "-p") and i + 1 < len(argv):
-            name = argv[i + 1]
-            del sys.argv[i + 1 : i + 3]
-            return name
-    return None
-
-
 def main():
-    # 必须早于任何 load_config：profile 用 override 覆盖 .env
-    profile = _take_profile()
-    if profile:
-        try:
-            load_profile(profile)
-        except SystemExit as e:
-            print_error(str(e))
-            raise SystemExit(1) from None
-
     resume = any(a in ("--resume", "-r") for a in sys.argv[1:])
 
     try:
