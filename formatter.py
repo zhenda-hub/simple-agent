@@ -90,30 +90,63 @@ def print_status(config: AgentConfig):
     )
 
 
+TOOL_MARK = "❯"
+RESULT_MARK = "⎿"
+RESULT_HEAD, RESULT_TAIL = 40, 5  # 超长输出保留头尾，中间只报省略行数
+
+
+def _flat(value: object, limit: int = 200) -> str:
+    """压成单行：多行命令/JSON 折一行，过长截断。"""
+    s = " ".join(str(value).split())
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+def _fmt_args(name: str, arguments: dict) -> str:
+    """工具参数压成一行：run_command 直接给命令，其余压成 k=v。"""
+    if name == "run_command" and "command" in arguments:
+        return "$ " + _flat(arguments["command"])
+    return "  ".join(f"{k}={_flat(v, 60)}" for k, v in arguments.items())
+
+
+def _result_lines(result: str) -> list[str]:
+    """结果切行；超长保留头 RESULT_HEAD 行 + 尾 RESULT_TAIL 行，中间写明省略多少。"""
+    text = (result or "").replace("\r\n", "\n").rstrip("\n")
+    if not text.strip():
+        return ["(无输出)"]
+    lines = text.split("\n")
+    if len(lines) <= RESULT_HEAD + RESULT_TAIL:
+        return lines
+    skipped = len(lines) - RESULT_HEAD - RESULT_TAIL
+    return lines[:RESULT_HEAD] + [f"… 省略 {skipped} 行 …"] + lines[-RESULT_TAIL:]
+
+
+_last_was_tool = False
+
+
 def print_tool_call(name: str, arguments: dict):
-    """Display tool invocation."""
-    args_str = str(arguments)
-    console.print()
-    console.print(
-        Panel(
-            Syntax(args_str, "python", theme="monokai", word_wrap=True),
-            title=f"[bold yellow]Tool: {name}[/bold yellow]",
-            border_style="yellow",
-        )
-    )
+    """一行头：❯ run_command  $ ls -la。连续调用之间不留大空白。"""
+    global _last_was_tool
+    if not _last_was_tool:
+        console.print()
+    body = _fmt_args(name, arguments)
+    line = Text()
+    line.append(f"{TOOL_MARK} ", style="bold yellow")
+    line.append(name, style="bold")
+    if body:
+        line.append("  " + body, style="white")
+    console.print(line, highlight=False)
+    _last_was_tool = True
 
 
 def print_tool_result(name: str, result: str, is_error: bool = False):
-    """Display tool result."""
-    style = "red" if is_error else "dim"
-    display = result if len(result) <= 2000 else result[:2000] + "\n... (truncated)"
-    console.print(
-        Panel(
-            Text(display),
-            title=f"[{style}]Result: {name}[/{style}]",
-            border_style=style,
-        )
-    )
+    """缩进结果块：⎿ 首行 + 后续对齐，不画框（粘到聊天里是纯文本）。"""
+    global _last_was_tool
+    style = "bold red" if is_error else "dim"
+    for i, line in enumerate(_result_lines(result)):
+        row = Text("  " + (RESULT_MARK + " " if i == 0 else "    "))
+        row.append(line, style=style)
+        console.print(row, highlight=False)
+    _last_was_tool = True
 
 
 def print_reasoning_header():

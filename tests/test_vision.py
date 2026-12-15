@@ -92,3 +92,26 @@ def test_paste_watcher_fires_once_per_keypress(monkeypatch, tmp_path):
     watcher.stop()
     assert len(grabs) == 2
     assert watcher.image == img
+
+
+def test_tool_call_rendering():
+    """run_command 只显示命令本身，一行搞定；其他工具压成 k=v。"""
+    import formatter as f
+
+    assert f._fmt_args("run_command", {"command": "ls -la"}) == "$ ls -la"
+    assert f._fmt_args("run_command", {"command": "echo 1\necho 2"}) == "$ echo 1 echo 2"
+    assert f._fmt_args("read", {"path": "a.py", "limit": 20}) == "path=a.py  limit=20"
+    assert f._fmt_args("noop", {}) == ""
+
+
+def test_result_lines_truncates_with_count():
+    """超长输出保留头尾，中间写明省略行数；空输出有占位；CRLF 不残留。"""
+    import formatter as f
+
+    assert f._result_lines("") == ["(无输出)"]
+    assert f._result_lines("a\r\nb") == ["a", "b"]
+
+    lines = f._result_lines("\n".join(str(i) for i in range(100)))
+    assert len(lines) == f.RESULT_HEAD + 1 + f.RESULT_TAIL
+    assert lines[f.RESULT_HEAD] == "… 省略 55 行 …"
+    assert lines[-1] == "99"
