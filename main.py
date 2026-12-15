@@ -21,7 +21,7 @@ def select_model() -> str:
     provider, base_url, api_key = _detect_provider()
 
     if provider == "local":
-        # 本地模型在 serve.ps1 启动时就定了，客户端只是连一个固定别名
+        # 本地模型在 basalt.ps1 / llamacpp-serve.ps1 启动时就定了，客户端只是连一个固定别名
         return os.getenv("LLM_MODEL", "").strip() or "local-vision"
 
     models: list[str] = []

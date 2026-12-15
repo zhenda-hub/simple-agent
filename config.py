@@ -25,7 +25,7 @@ PROVIDERS = {
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
         "api_key_env": "ZHIPU_API_KEY",
     },
-    # 本机 llama.cpp（llamacpp-moe-tuning skill 的 serve.ps1），不需要真 key
+    # 本机本地模型（local-models skill 的 basalt.ps1 / llamacpp-serve.ps1），不需要真 key
     "local": {
         "base_url": "http://127.0.0.1:18080/v1",
         "api_key_env": "LOCAL_API_KEY",
@@ -40,7 +40,7 @@ _STATIC_MODELS = {
         "glm-4.5-flash",
         "glm-4-flash",
     ],
-    # serve.ps1 用 --alias 固定的名字，换模型也不变
+    # basalt.ps1 / llamacpp-serve.ps1 都用 --alias 固定成这个名字，换模型也不变
     "local": ["local-vision"],
 }
 
